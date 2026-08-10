@@ -1,0 +1,68 @@
+name: Deploy to GitHub Pages
+
+on:
+  push:
+    branches: [master, pages-deploy]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20.17.0'
+          cache: yarn
+
+      - name: Configure env
+        env:
+          REACT_APP_GITLAB_CLIENT_ID: ${{ secrets.REACT_APP_GITLAB_CLIENT_ID }}
+          REACT_APP_GITLAB_SECRET: ${{ secrets.REACT_APP_GITLAB_SECRET }}
+          REACT_APP_DROPBOX_CLIENT_ID: ${{ secrets.REACT_APP_DROPBOX_CLIENT_ID }}
+        run: |
+          set -euo pipefail
+          cp .env.sample .env
+          if [ -n "${REACT_APP_GITLAB_CLIENT_ID:-}" ]; then
+            sed -i "s/your_gitlab_client_id/${REACT_APP_GITLAB_CLIENT_ID}/" .env
+          fi
+          if [ -n "${REACT_APP_GITLAB_SECRET:-}" ]; then
+            sed -i "s/your_gitlab_secret/${REACT_APP_GITLAB_SECRET}/" .env
+          fi
+          if [ -n "${REACT_APP_DROPBOX_CLIENT_ID:-}" ]; then
+            sed -i "s/your_dropbox_client_id/${REACT_APP_DROPBOX_CLIENT_ID}/" .env
+          fi
+
+      - name: Install and build
+        run: |
+          yarn install --frozen-lockfile
+          yarn build
+
+      - name: Prepare Pages artifact
+        run: |
+          cp dist/index.html dist/404.html
+          printf 'notes.techcraftlabs.com\n' > dist/CNAME
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
